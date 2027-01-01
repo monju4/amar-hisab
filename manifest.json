@@ -1,0 +1,25 @@
+{
+  "name": "আমার হিসাব — ব্যক্তিগত ও পারিবারিক আয়-ব্যয়",
+  "short_name": "আমার হিসাব",
+  "description": "প্রতিদিনের ব্যক্তিগত, পরিবার ও অন্যান্য খরচ, বেতন, বাজেট এবং লোন হিসাব সফটওয়্যার।",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "theme_color": "#0f766e",
+  "background_color": "#0f766e",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
