@@ -888,15 +888,15 @@
       </div>
 
       <!-- Account Profile & Password -->
-      <div class="card p-4 sm:p-5">
+      <div id="settingsAccountCard" class="card p-4 sm:p-5">
         <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
           <div>
             <h2 class="text-base font-bold text-slate-900" data-i18n="accountTitle">অ্যাকাউন্ট ও লাইসেন্স</h2>
             <p class="text-xs text-slate-500"><span data-i18n="loggedInAs">লগইন আছেন</span>: <strong id="settingsAccountLabel" class="text-slate-700"></strong></p>
             <p class="text-[11px] text-emerald-700 font-semibold mt-0.5"><span data-i18n="licenseStatusLabel">লাইসেন্স স্ট্যাটাস</span>: <span class="font-num" id="settingsLicenseInfo">Active (1 Device)</span></p>
-            <p class="text-[11px] text-teal-700 font-semibold mt-0.5 flex items-center gap-1.5">
+            <p id="cloudSyncRow" class="hidden text-[11px] text-teal-700 font-semibold mt-0.5 flex items-center gap-1.5">
               <span id="cloudSyncDot" class="w-2 h-2 rounded-full bg-emerald-500 inline-block"></span>
-              <span id="cloudSyncStatus">Firebase Cloud Connected (amar-hisab-app-545af)</span>
+              <span id="cloudSyncStatus">Cloud Connected</span>
             </p>
           </div>
           <button type="button" id="settingsLogoutBtn" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold transition">
@@ -1180,7 +1180,7 @@
               loans: state.loans || [],
               updatedAt: new Date().toISOString()
             }, { merge: true });
-            setCloudStatus('Firebase Cloud Synced', true);
+            setCloudStatus('Cloud Synced', true);
           } catch (e) {
             setCloudStatus('Local Mode (Cloud Offline)', false);
           }
@@ -2545,6 +2545,10 @@
       }
 
       function renderSettings() {
+        const acctCard = document.getElementById('settingsAccountCard');
+        if (acctCard) acctCard.classList.toggle('hidden', isDemoUser(currentUser));
+        const cloudRow = document.getElementById('cloudSyncRow');
+        if (cloudRow) cloudRow.classList.toggle('hidden', !isAdminUser(currentUser));
         const acctEl = document.getElementById('settingsAccountLabel');
         if (acctEl && currentUser) acctEl.textContent = isAdminUser(currentUser) ? currentUser.name : `${currentUser.name} (${currentUser.identifier})`;
         updateSettingsLicenseDisplay();
