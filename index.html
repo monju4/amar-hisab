@@ -343,6 +343,35 @@
         </div>
       </div>
 
+      <!-- Dashboard Loan Summary Strip -->
+      <div class="card p-4 sm:p-5 bg-gradient-to-r from-amber-50/70 via-white to-teal-50/60 border-amber-200/70">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div class="flex items-center gap-2">
+            <span class="w-8 h-8 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center"><i data-lucide="hand-coins" class="w-4 h-4"></i></span>
+            <h2 class="text-base font-bold text-slate-900" data-i18n="dashLoanTitle">লোন ও পরিশোধের সারসংক্ষেপ</h2>
+          </div>
+          <button type="button" data-goto-tab="loans" class="text-xs font-semibold text-teal-700 hover:underline flex items-center gap-1" data-i18n="viewAllLoans">লোন হিসাব দেখুন ও পরিশোধ করুন →</button>
+        </div>
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs sm:text-sm">
+          <div class="p-3 rounded-xl bg-white border border-slate-200/80">
+            <p class="text-[11px] text-slate-500" data-i18n="loanKpiTaken">মোট লোন নেওয়া</p>
+            <p id="dashLoanTaken" class="text-base sm:text-lg font-bold text-slate-900 font-num mt-0.5">৳0</p>
+          </div>
+          <div class="p-3 rounded-xl bg-white border border-slate-200/80">
+            <p class="text-[11px] text-slate-500" data-i18n="loanKpiRepaid">মোট পরিশোধ করা</p>
+            <p id="dashLoanRepaid" class="text-base sm:text-lg font-bold text-emerald-700 font-num mt-0.5">৳0</p>
+          </div>
+          <div class="p-3 rounded-xl bg-white border border-slate-200/80">
+            <p class="text-[11px] text-slate-500" data-i18n="loanKpiRemaining">বাকি / পরিশোধযোগ্য</p>
+            <p id="dashLoanRemaining" class="text-base sm:text-lg font-bold text-rose-600 font-num mt-0.5">৳0</p>
+          </div>
+          <div class="p-3 rounded-xl bg-white border border-slate-200/80">
+            <p class="text-[11px] text-slate-500" data-i18n="loanKpiActive">সক্রিয় লোন</p>
+            <p id="dashLoanActive" class="text-base sm:text-lg font-bold text-teal-700 font-num mt-0.5">0</p>
+          </div>
+        </div>
+      </div>
+
       <!-- Quick Actions + Budget Status -->
       <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <div class="card p-4 sm:p-5 lg:col-span-2">
@@ -389,6 +418,10 @@
             <button type="button" id="quickAddMonthlySalary" class="flex items-center justify-center gap-2 py-2 px-3 rounded-xl border border-teal-200 bg-teal-50 hover:bg-teal-100 text-teal-800 text-xs font-semibold transition">
               <i data-lucide="banknote" class="w-4 h-4"></i>
               <span data-i18n="quickSalaryBtn">নির্ধারিত মাসিক বেতন যোগ করুন</span>
+            </button>
+            <button type="button" data-goto-tab="loans" class="flex items-center justify-center gap-2 py-2 px-3 rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-semibold transition">
+              <i data-lucide="hand-coins" class="w-4 h-4"></i>
+              <span data-i18n="quickLoansBtn">লোন নেওয়া / পরিশোধ করুন</span>
             </button>
           </div>
         </div>
@@ -1473,7 +1506,10 @@
           adminGenHeading: 'নতুন লাইসেন্স কী তৈরি করুন',
           targetUserLabel: 'ব্যবহারকারীর নাম / ইউজারনেম (ঐচ্ছিক)',
           registeredUsersHeading: 'নিবন্ধিত ব্যবহারকারী তালিকা',
-          generatedKeysLogHeading: 'তৈরি করা লাইসেন্স কী-এর তালিকা'
+          generatedKeysLogHeading: 'তৈরি করা লাইসেন্স কী-এর তালিকা',
+          dashLoanTitle: 'লোন ও পরিশোধের সারসংক্ষেপ',
+          viewAllLoans: 'লোন হিসাব দেখুন ও পরিশোধ করুন →',
+          quickLoansBtn: 'লোন নেওয়া / পরিশোধ করুন'
         },
         en: {
           appName: 'Amar Hisab',
@@ -1653,7 +1689,10 @@
           adminGenHeading: 'Generate New License Key',
           targetUserLabel: 'User Name / Note (Optional)',
           registeredUsersHeading: 'Registered Users',
-          generatedKeysLogHeading: 'Generated License Keys Log'
+          generatedKeysLogHeading: 'Generated License Keys Log',
+          dashLoanTitle: 'Loan & Repayment Summary',
+          viewAllLoans: 'View & Repay Loans →',
+          quickLoansBtn: 'Take / Repay Loan'
         }
       };
 
@@ -2009,6 +2048,24 @@
         const pBar = document.getElementById('personalBudgetBar');
         pBar.style.width = pPct + '%';
         pBar.className = 'h-full rounded-full transition-all duration-300 ' + (pExp > state.personalBudget ? 'bg-rose-600' : 'bg-blue-600');
+
+        // Dashboard Loan summary live figures
+        const allLoans = Array.isArray(state.loans) ? state.loans : [];
+        let dlTaken = 0, dlRepaid = 0, dlActive = 0;
+        allLoans.forEach(l => {
+          const amt = Number(l.amount) || 0;
+          const paid = (l.repayments || []).reduce((s, r) => s + (Number(r.amount) || 0), 0);
+          dlTaken += amt;
+          dlRepaid += paid;
+          if (amt - paid > 0) dlActive++;
+        });
+        const dlTakenEl = document.getElementById('dashLoanTaken');
+        if (dlTakenEl) {
+          dlTakenEl.textContent = fmtMoney(dlTaken);
+          document.getElementById('dashLoanRepaid').textContent = fmtMoney(dlRepaid);
+          document.getElementById('dashLoanRemaining').textContent = fmtMoney(Math.max(0, dlTaken - dlRepaid));
+          document.getElementById('dashLoanActive').textContent = dlActive;
+        }
 
         document.getElementById('familyBudgetText').textContent = `${fmtMoney(fExp)} / ${fmtMoney(state.familyBudget)} (${fPct}%)`;
         const fBar = document.getElementById('familyBudgetBar');
