@@ -787,7 +787,13 @@
         <div class="card p-4 sm:p-5 space-y-3">
           <div class="flex items-center justify-between">
             <h3 class="text-base font-bold text-slate-900" data-i18n="registeredUsersHeading">নিবন্ধিত ব্যবহারকারী তালিকা</h3>
-            <span id="adminUserCountBadge" class="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 text-xs font-bold font-num">0</span>
+            <div class="flex items-center gap-2">
+              <button type="button" id="adminRefreshBtn" class="px-2.5 py-1 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 text-[11px] font-semibold transition flex items-center gap-1">
+                <i data-lucide="refresh-cw" class="w-3 h-3"></i>
+                <span>রিফ্রেশ</span>
+              </button>
+              <span id="adminUserCountBadge" class="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 text-xs font-bold font-num">0</span>
+            </div>
           </div>
           <div id="adminUsersList" class="divide-y divide-slate-100 max-h-80 overflow-y-auto"></div>
         </div>
@@ -3673,11 +3679,72 @@
         showToast(state.lang === 'en' ? 'Account activated!' : 'আপনার অ্যাকাউন্ট ও ডিভাইস অ্যাক্টিভ হয়েছে!');
       });
 
-      // ADMIN PANEL (Strictly single admin)
-      function renderAdmin() {
+      // ADMIN PANEL (Strictly single admin — live Firestore users + license key delete)
+      async function renderAdmin() {
         if (!isAdminUser(currentUser)) return;
-        const users = loadUsers();
-        const licMap = getLicenseMap();
+        const usersMap = new Map();
+        const licMap = Object.assign({}, getLicenseMap());
+
+        // 1. Seed with local users
+        loadUsers().forEach(u => {
+          const key = u.id || String(u.identifier || '').toLowerCase();
+          usersMap.set(key, Object.assign({}, u));
+        });
+
+        // 2. Seed with local generated keys
+        const keysMap = new Map();
+        getUsedKeys().forEach(k => {
+          if (k && k.key) keysMap.set(k.key, Object.assign({}, k));
+        });
+
+        // 3. Fetch live users & licenses from Firebase Firestore if available
+        if (fbReady && fbDb) {
+          try {
+            const uSnap = await fbDb.collection('users').get();
+            uSnap.forEach(doc => {
+              const d = doc.data() || {};
+              const uid = doc.id;
+              const existing = usersMap.get(uid) || {};
+              usersMap.set(uid, {
+                id: uid,
+                name: d.name || existing.name || 'User',
+                identifier: d.identifier || existing.identifier || uid,
+                role: d.role || existing.role || 'user',
+                deviceId: d.deviceId || existing.deviceId || '',
+                licenseKey: d.licenseKey || existing.licenseKey || '',
+                licenseStatus: d.licenseStatus || existing.licenseStatus || '',
+                createdAt: d.createdAt || existing.createdAt || ''
+              });
+              if (d.licenseKey) {
+                licMap[uid] = {
+                  deviceId: d.deviceId || '',
+                  key: d.licenseKey,
+                  status: d.licenseStatus || 'active'
+                };
+              }
+            });
+          } catch (e) {}
+
+          try {
+            const kSnap = await fbDb.collection('licenses').get();
+            kSnap.forEach(doc => {
+              const d = doc.data() || {};
+              keysMap.set(doc.id, {
+                key: doc.id,
+                deviceId: d.deviceId || '',
+                userNote: d.userNote || '',
+                status: d.status || 'unused',
+                createdAt: d.createdAt || d.activatedAt || ''
+              });
+            });
+          } catch (e) {}
+        }
+
+        // Persist merged keys locally for quick fallback
+        const mergedKeys = Array.from(keysMap.values());
+        saveUsedKeys(mergedKeys);
+
+        const users = Array.from(usersMap.values());
         document.getElementById('adminUserCountBadge').textContent = users.length;
 
         const uEl = document.getElementById('adminUsersList');
@@ -3685,28 +3752,30 @@
           const isAdm = isAdminUser(u);
           const isDem = isDemoUser(u);
           const lic = licMap[u.id];
+          const isActive = (lic && lic.status === 'active') || u.licenseStatus === 'active';
           const badge = isAdm
             ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800">Admin (No Key)</span>`
             : isDem
               ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700">Demo (No Key)</span>`
-              : (lic && lic.status === 'active')
+              : isActive
                 ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700">Active</span>`
                 : `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700">Pending Key</span>`;
 
           const viewBackupBtn = (!isAdm && !isDem)
-            ? `<button type="button" data-view-backup="${u.id}" data-view-name="${escapeHtml(u.name)}" class="px-2 py-0.5 rounded bg-teal-50 hover:bg-teal-100 text-teal-800 text-[11px] font-semibold border border-teal-200">ব্যাকআপ দেখুন</button>`
+            ? `<button type="button" data-view-backup="${escapeHtml(u.id)}" data-view-name="${escapeHtml(u.name)}" class="px-2 py-0.5 rounded bg-teal-50 hover:bg-teal-100 text-teal-800 text-[11px] font-semibold border border-teal-200">ব্যাকআপ দেখুন</button>`
             : '';
-          const revokeBtn = (!isAdm && !isDem && lic && lic.status === 'active')
-            ? `<button type="button" data-revoke-uid="${u.id}" class="text-[11px] font-semibold text-rose-600 hover:underline">বাতিল</button>`
+          const revokeBtn = (!isAdm && !isDem && isActive)
+            ? `<button type="button" data-revoke-uid="${escapeHtml(u.id)}" class="text-[11px] font-semibold text-rose-600 hover:underline">বাতিল</button>`
             : '';
 
           return `
-            <div class="py-2.5 flex items-center justify-between gap-2 text-xs">
-              <div>
-                <p class="font-bold text-slate-800">${escapeHtml(u.name)}</p>
-                <p class="text-slate-500 font-num">${isAdm ? 'Protected Admin' : escapeHtml(u.identifier)}</p>
+            <div class="py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div class="min-w-0">
+                <p class="font-bold text-slate-800 truncate">${escapeHtml(u.name)}</p>
+                <p class="text-slate-500 font-num truncate">${isAdm ? 'Protected Admin' : escapeHtml(u.identifier)}</p>
+                ${(!isAdm && !isDem && u.deviceId) ? `<p class="text-[10px] text-teal-700 font-num mt-0.5">ID: ${escapeHtml(u.deviceId)}</p>` : ''}
               </div>
-              <div class="flex items-center gap-2">
+              <div class="flex flex-wrap items-center gap-2 shrink-0">
                 ${badge}
                 ${viewBackupBtn}
                 ${revokeBtn}
@@ -3762,48 +3831,99 @@
         });
 
         uEl.querySelectorAll('[data-revoke-uid]').forEach(btn => {
-          btn.addEventListener('click', () => {
+          btn.addEventListener('click', async () => {
             const uid = btn.getAttribute('data-revoke-uid');
             const m = getLicenseMap();
+            let keyToRevoke = '';
             if (m[uid]) {
               m[uid].status = 'revoked';
+              keyToRevoke = m[uid].key || '';
               saveLicenseMap(m);
-              const uk = getUsedKeys();
-              const k = uk.find(x => x.key === m[uid].key);
-              if (k) { k.status = 'revoked'; saveUsedKeys(uk); }
-              renderAdmin();
-              showToast('ব্যবহারকারীর লাইসেন্স বাতিল করা হয়েছে।');
             }
+            if (!keyToRevoke && licMap[uid]) keyToRevoke = licMap[uid].key || '';
+            if (keyToRevoke) {
+              const uk = getUsedKeys();
+              const k = uk.find(x => x.key === keyToRevoke);
+              if (k) { k.status = 'revoked'; saveUsedKeys(uk); }
+            }
+            if (fbReady && fbDb) {
+              try {
+                await fbDb.collection('users').doc(uid).set({ licenseStatus: 'revoked' }, { merge: true });
+                if (keyToRevoke) {
+                  await fbDb.collection('licenses').doc(keyToRevoke).set({ status: 'revoked' }, { merge: true });
+                }
+              } catch (e) {}
+            }
+            renderAdmin();
+            showToast('ব্যবহারকারীর লাইসেন্স বাতিল করা হয়েছে।');
           });
         });
 
-        // Keys Table
-        const keys = getUsedKeys();
+        // Keys Table (with Copy + Delete!)
         const tbody = document.getElementById('adminKeysTableBody');
-        if (!keys.length) {
+        if (!mergedKeys.length) {
           tbody.innerHTML = `<tr><td colspan="6" class="py-6 text-center text-slate-400">এখনও কোনো লাইসেন্স কী তৈরি করা হয়নি।</td></tr>`;
         } else {
-          tbody.innerHTML = [...keys].reverse().map((k, idx) => `
+          tbody.innerHTML = [...mergedKeys].reverse().map(k => `
             <tr class="hover:bg-slate-50 text-xs">
               <td class="py-2 px-3 font-num text-slate-500 whitespace-nowrap">${escapeHtml(k.createdAt || '')}</td>
               <td class="py-2 px-3 font-num font-semibold text-slate-800 whitespace-nowrap">${escapeHtml(k.deviceId)}</td>
               <td class="py-2 px-3 font-num font-bold text-teal-700 whitespace-nowrap">${escapeHtml(k.key)}</td>
               <td class="py-2 px-3 text-slate-600">${escapeHtml(k.userNote || '-')}</td>
               <td class="py-2 px-3 whitespace-nowrap">
-                <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ${k.status === 'revoked' ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700'}">${k.status === 'revoked' ? 'বাতিল' : 'সক্রিয়'}</span>
+                <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ${k.status === 'revoked' ? 'bg-rose-50 text-rose-700' : (k.status === 'unused' ? 'bg-amber-50 text-amber-800' : 'bg-emerald-50 text-emerald-700')}">${k.status === 'revoked' ? 'বাতিল' : (k.status === 'unused' ? 'অব্যবহৃত' : 'সক্রিয়')}</span>
               </td>
-              <td class="py-2 px-3 text-right whitespace-nowrap">
+              <td class="py-2 px-3 text-right whitespace-nowrap space-x-1">
                 <button type="button" data-copy-key="${escapeHtml(k.key)}" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold">কপি</button>
+                <button type="button" data-delete-key="${escapeHtml(k.key)}" class="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-semibold">মুছুন</button>
               </td>
             </tr>`).join('');
+
           tbody.querySelectorAll('[data-copy-key]').forEach(btn => {
             btn.addEventListener('click', () => {
               copyTextSafe(btn.getAttribute('data-copy-key'));
               showToast('লাইসেন্স কী কপি হয়েছে!');
             });
           });
+
+          tbody.querySelectorAll('[data-delete-key]').forEach(btn => {
+            btn.addEventListener('click', () => {
+              const delKey = btn.getAttribute('data-delete-key');
+              openConfirm(
+                'লাইসেন্স কী মুছবেন?',
+                `${delKey} তালিকা ও ডাটাবেস থেকে স্থায়ীভাবে মুছে ফেলা হবে।`,
+                async () => {
+                  // Remove from local used keys
+                  const nextKeys = getUsedKeys().filter(x => x.key !== delKey);
+                  saveUsedKeys(nextKeys);
+
+                  // Remove from local license map if matched
+                  const map = getLicenseMap();
+                  Object.keys(map).forEach(uid => {
+                    if (map[uid] && map[uid].key === delKey) delete map[uid];
+                  });
+                  saveLicenseMap(map);
+
+                  // Remove from Firestore
+                  if (fbReady && fbDb) {
+                    try {
+                      await fbDb.collection('licenses').doc(delKey).delete();
+                    } catch (e) {}
+                  }
+                  renderAdmin();
+                  showToast('লাইসেন্স কী মুছে ফেলা হয়েছে।');
+                }
+              );
+            });
+          });
         }
+        if (window.lucide && lucide.createIcons) lucide.createIcons();
       }
+
+      document.getElementById('adminRefreshBtn').addEventListener('click', () => {
+        renderAdmin();
+        showToast('তালিকা রিফ্রেশ হয়েছে!');
+      });
 
       document.getElementById('adminGenerateKeyForm').addEventListener('submit', e => {
         e.preventDefault();
